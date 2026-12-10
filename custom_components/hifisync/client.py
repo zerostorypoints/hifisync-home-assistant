@@ -31,6 +31,8 @@ MAX_RESPONSE = 1024 * 1024
 class Client:
     def __init__(self, session, token, base=BASE):
         self.session, self.token, self.base = session, token, base.rstrip('/')
+        # Drawing URLs in a snapshot must sit on the origin the token was issued for.
+        self.origin = self.base.removesuffix(API_PATH)
     async def _get(self, path):
         try:
             async with self.session.get(self.base + path, headers={'Authorization': 'Bearer ' + self.token, 'Accept': 'application/json'}, timeout=aiohttp.ClientTimeout(total=15), allow_redirects=False) as response:
