@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from copy import deepcopy
 import math
+import re
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -80,7 +81,17 @@ def sanitize_drawing(value):
     except (KeyError, TypeError, ValueError, OverflowError):
         return None
 
-def _validate_snapshot(value):
+DRAWING_PATH = '/api/component-drawing/v1/'
+_REVISION = re.compile(r'[0-9a-f]{16}')
+
+def drawing_file(source, item_id, origin):
+    """The element's static HiFiSync drawing, passed through only when it names this element on the configured origin."""
+    url = source.get('drawingUrl'); revision = source.get('drawingRevision')
+    if not origin or not isinstance(url, str) or not isinstance(revision, str): return {}
+    if url != origin + DRAWING_PATH + item_id or not _REVISION.fullmatch(revision): return {}
+    return {'drawingUrl': url, 'drawingRevision': revision}
+
+def _validate_snapshot(value, origin=None):
     if not isinstance(value, dict) or type(value.get('version')) is not int or value.get('version') != 1: raise ValueError('Invalid snapshot')
     system = value['system']; components = system['components']; rack = system['rack']
     if not isinstance(components, list) or len(components) > 64 or not isinstance(rack, list) or len(rack) > 32: raise ValueError('Invalid equipment')
@@ -88,6 +99,7 @@ def _validate_snapshot(value):
     for source, item in zip(components, items):
         drawing = sanitize_drawing(source.get('drawing'))
         if drawing is not None: item['drawing'] = drawing
+        item.update(drawing_file(source, item['id'], origin))
     ids = {x['id'] for x in items}
     if len(ids) != len(items): raise ValueError('Duplicate component')
     rows = []
@@ -107,9 +119,9 @@ def _validate_snapshot(value):
         room = {**room_id, 'name': text(room['name']), 'widthM': w, 'lengthM': length, 'heightM': number(room['heightM'], .01, 200, True), 'placements': points}
     return {'version': 1, 'revision': text(value['revision']), 'system': {'id': uuid(system['id']), 'name': text(system['name']), 'components': items, 'rack': rows}, 'room': room}
 
-def validate_snapshot(value):
+def validate_snapshot(value, origin=None):
     try:
-        return _validate_snapshot(value)
+        return _validate_snapshot(value, origin)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Invalid snapshot") from exc
 
@@ -175,7 +187,7 @@ class Cache:
                 if expiry <= self.now(): raise Unauthorized()
             else:
                 data = await self.api.detail(system)
-                expiry = date(data['expiresAt']); snapshot = validate_snapshot(data['snapshot'])
+                expiry = date(data['expiresAt']); snapshot = validate_snapshot(data['snapshot'], getattr(self.api, 'origin', None))
                 if snapshot['system']['id'] != system or expiry <= self.now(): raise ValueError('Invalid selection or expiry')
         except Unauthorized:
             if generation == self.generation:

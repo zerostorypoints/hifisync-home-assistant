@@ -149,3 +149,41 @@ class DrawingTests(unittest.TestCase):
         for drawing in [{'widthCm':20}, {'rackKind':'spk','widthCm':0}, {'rackKind':'spk','active':1}, {'rackKind':'spk','drivers':[{'role':'x','size':1,'count':33}]}, {'rackKind':'spk','drivers':[{}]*17}, {'rackKind':'spk','bassAlignment':'x'*81}]:
             snap = copy.deepcopy(SNAPSHOT); snap['system']['components'] = [{'id':'a','label':'A','role':'speaker','quantity':1,'drawing':drawing}]
             with self.subTest(drawing=drawing): self.assertNotIn('drawing', validate_snapshot(snap)['system']['components'][0])
+
+class DrawingFileTests(unittest.TestCase):
+    ORIGIN = 'https://hifisync.com'
+    def element(self, **extra):
+        return {'id': 'example-amp', 'label': 'Example amplifier', 'role': 'amplifier', 'quantity': 1, **extra}
+    def validate(self, element, origin=ORIGIN):
+        return validate_snapshot({**SNAPSHOT, 'system': {**SNAPSHOT['system'], 'components': [element]}}, origin)['system']['components'][0]
+    def test_passes_the_elements_drawing_on_the_configured_origin(self):
+        url = self.ORIGIN + '/api/component-drawing/v1/example-amp'
+        self.assertEqual(self.validate(self.element(drawingUrl=url, drawingRevision='0123456789abcdef')), self.element(drawingUrl=url, drawingRevision='0123456789abcdef'))
+    def test_preview_origin_gets_preview_urls(self):
+        origin = 'https://hifisync-abc1234-zerostorypoints.vercel.app'
+        url = origin + '/api/component-drawing/v1/example-amp'
+        self.assertEqual(self.validate(self.element(drawingUrl=url, drawingRevision='0123456789abcdef'), origin)['drawingUrl'], url)
+    def test_drops_both_fields_and_keeps_the_element_when_anything_is_off(self):
+        good = self.ORIGIN + '/api/component-drawing/v1/example-amp'
+        for url, revision, origin in [
+            ('https://evil.example/api/component-drawing/v1/example-amp', '0123456789abcdef', self.ORIGIN),
+            (self.ORIGIN + '/api/component-drawing/v1/other-amp', '0123456789abcdef', self.ORIGIN),
+            (good + '?x=1', '0123456789abcdef', self.ORIGIN),
+            (good, '0123456789ABCDEF', self.ORIGIN),
+            (good, '0123456789abcdef0', self.ORIGIN),
+            (good, None, self.ORIGIN),
+            (good, '0123456789abcdef', None),
+        ]:
+            with self.subTest(url=url, revision=revision, origin=origin):
+                self.assertEqual(self.validate(self.element(drawingUrl=url, drawingRevision=revision), origin), self.element())
+
+class CacheDrawingOriginTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cache_validates_drawings_against_the_clients_origin(self):
+        url = 'https://hifisync.com/api/component-drawing/v1/example-amp'
+        component = {'id': 'example-amp', 'label': 'Example amplifier', 'role': 'amplifier', 'quantity': 1, 'drawingUrl': url, 'drawingRevision': '0123456789abcdef'}
+        api = Fake(); api.origin = 'https://hifisync.com'
+        api.result = {'expiresAt': '2026-01-03T00:00:00Z', 'snapshot': {**SNAPSHOT, 'system': {**SNAPSHOT['system'], 'components': [component]}}}
+        cache = Cache(api, SNAPSHOT['system']['id'], 'registry-1', lambda: NOW)
+        await cache.refresh()
+        self.assertEqual(cache.read('registry-1')['snapshot']['system']['components'][0]['drawingUrl'], url)
+
