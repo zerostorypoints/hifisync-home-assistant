@@ -1,5 +1,5 @@
 import unittest
-from custom_components.hifisync.client import Client
+from custom_components.hifisync.client import Client, api_base
 from custom_components.hifisync.core import Unauthorized, Missing, Transient
 
 class Response:
@@ -29,3 +29,8 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_bad_and_oversize_responses_are_transient(self):
         for payload in [b'{', b' ' * 1048577]:
             with self.assertRaises(Transient): await Client(Session(200,payload), 'secret').systems()
+    def test_origin_is_the_configured_site_for_drawing_checks(self):
+        self.assertEqual(Client(Session(200, b''), 'secret').origin, 'https://hifisync.com')
+        preview = 'https://hifisync-abc1234-zerostorypoints.vercel.app'
+        self.assertEqual(Client(Session(200, b''), 'secret', base=api_base(preview)).origin, preview)
+

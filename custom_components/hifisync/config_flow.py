@@ -38,7 +38,7 @@ class HiFiSyncFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if old and any(x['id'] == old for x in self.systems):
                         try:
                             result = await client.detail(old)
-                            snap = validate_snapshot(result['snapshot'])
+                            snap = validate_snapshot(result['snapshot'], self.origin)
                             if snap['system']['id'] != old or date(result['expiresAt']) <= datetime.now(timezone.utc): raise Transient()
                         except Missing: old = None
                     else: old = None

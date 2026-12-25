@@ -22,6 +22,8 @@ Refresh runs every five minutes, on playback when due, and retries temporary err
 
 Local consumers can call `hass.data["hifisync"]["studio_link_v1"](entity_id)` to read the matched player's summary from memory. It returns `None` for other players and a mapping with `status`, `systemName` and `roomName` for the registered binding. Expired or unavailable data has null names. A locally valid snapshot retained after a temporary error has status `stale`.
 
+Each catalog element in the snapshot's `system.components` can carry `drawingUrl` and `drawingRevision`: HiFiSync's public, token-free SVG drawing of that element (470x400, transparent, `https://hifisync.com/api/component-drawing/v1/<id>`) and the first 16 hex characters of its SHA-256. The integration passes them through only when the URL names that element on the configured HiFiSync origin, and downloads and stores nothing. A consumer fetches the file from HiFiSync and keys its cache by element id and `drawingRevision`; one file shows one unit, whatever the element's `quantity`.
+
 ## Development and release
 
 Tests use fictional data and an isolated HA test instance. With Python 3.14 and [uv](https://docs.astral.sh/uv/):
